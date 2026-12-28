@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loo finder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="Find the nearest public toilets, on a map or offline.">
+<meta name="theme-color" content="#0b3fa8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Loo finder">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top"><h1>Loo finder</h1><button id="regionsBtn" class="ghost">Offline regions</button></div>
+  <div id="nearest"></div>
+  <p id="status" role="status">To look up toilets, your location, rounded to about 100 m, is sent to OpenStreetMap services.</p>
+</header>
+<main>
+  <section class="mapwrap" aria-label="Map">
+    <div id="map"></div>
+    <button id="hereBtn" hidden>Search this area</button>
+    <button id="locate" aria-label="Go to my location"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 3 3 10.5l7.5 3L13.5 21z"/></svg></button>
+  </section>
+  <section class="panel">
+    <form id="filters">
+      <div class="row"><label for="radius">Within <output id="radiusOut"></output></label><button type="button" id="units" class="link"></button></div>
+      <input id="radius" type="range" min="0" max="9" step="1">
+      <fieldset class="seg"><legend>Size</legend>
+        <label><input type="radio" name="size" value="any"><span>Any</span></label>
+        <label><input type="radio" name="size" value="small"><span>Small</span></label>
+        <label><input type="radio" name="size" value="medium"><span>Medium</span></label>
+        <label><input type="radio" name="size" value="large"><span>Large</span></label>
+      </fieldset>
+      <p class="hint" id="sizeHint">Small is 1–2 cubicles, medium 3–7, large 8 or more.</p>
+      <div class="chips">
+        <label><input type="checkbox" name="open"><span>Hide closed</span></label>
+        <label><input type="checkbox" name="wheelchair"><span>Wheelchair access</span></label>
+        <label><input type="checkbox" name="free"><span>Free</span></label>
+        <label><input type="checkbox" name="baby"><span>Baby changing</span></label>
+        <label><input type="checkbox" name="venues"><span>Cafés, shops and stations</span></label>
+      </div>
+      <label class="check" id="unknownRow" hidden><input type="checkbox" name="unknown"><span id="unknownText"></span></label>
+    </form>
+    <h2 id="count"></h2>
+    <ul id="list"></ul>
+    <button id="more" class="wide" hidden>Show more</button>
+    <footer>Toilet data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Volunteers keep it up to date, so check opening times if it matters.</footer>
+  </section>
+</main>
+
+<dialog id="detail" aria-labelledby="dName"><div class="sheet">
+  <div class="row"><h2 id="dName"></h2><button class="close" aria-label="Close">×</button></div>
+  <div class="dial"><svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 82 86 50 68 18 86z" fill="currentColor"/></svg><div><strong id="dDist"></strong><span id="dDir"></span></div></div>
+  <button id="compass" class="wide">Point me there with the compass</button>
+  <dl id="dFacts"></dl>
+  <a id="apple" class="go">Walk there in Apple Maps</a>
+  <a id="google" class="second" target="_blank" rel="noopener">Open in Google Maps</a>
+</div></dialog>
+
+<dialog id="regions" aria-labelledby="rTitle"><div class="sheet">
+  <div class="row"><h2 id="rTitle">Offline regions</h2><button class="close" aria-label="Close">×</button></div>
+  <p>Save a region while you have signal. Toilets, filters, distances and the compass then work with no connection.</p>
+  <form id="placeForm"><label for="place">Go to a town, city or postcode</label><div class="inline"><input id="place" type="search" autocomplete="off" enterkeyhint="search"><button>Find</button></div></form>
+  <ul id="placeResults"></ul>
+  <label for="saveRadius">Save toilets around <b id="saveWhere"></b></label>
+  <div class="inline"><select id="saveRadius"><option value="5000">within 5 km</option><option value="10000" selected>within 10 km</option><option value="25000">within 25 km</option></select><button id="saveBtn">Save region</button></div>
+  <p id="saveMsg" role="status"></p>
+  <h3>Saved</h3>
+  <ul id="saved"></ul>
+  <p class="hint">Map pictures are kept only for places you have looked at. Elsewhere offline, toilets still show as dots around you.</p>
+</div></dialog>
+<script src="vendor/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
