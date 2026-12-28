@@ -21,7 +21,7 @@
 <header>
   <div class="top"><h1>Loo finder</h1><button id="regionsBtn" class="ghost">Offline regions</button></div>
   <div id="nearest"></div>
-  <p id="status" role="status">To look up toilets, your location, rounded to about 100 m, is sent to OpenStreetMap services.</p>
+  <p id="status" role="status">To look up toilets, distances and pictures, your approximate location is sent to OpenStreetMap and Wikimedia services.</p>
 </header>
 <main>
   <section class="mapwrap" aria-label="Map">
@@ -31,6 +31,10 @@
   </section>
   <section class="panel">
     <form id="filters">
+      <fieldset class="seg mode"><legend>Distances by</legend>
+        <label><input type="radio" name="mode" value="walk"><span>Walking</span></label>
+        <label><input type="radio" name="mode" value="drive"><span>Driving</span></label>
+      </fieldset>
       <div class="row"><label for="radius">Within <output id="radiusOut"></output></label><button type="button" id="units" class="link"></button></div>
       <input id="radius" type="range" min="0" max="9" step="1">
       <fieldset class="seg"><legend>Size</legend>
@@ -49,9 +53,11 @@
       </div>
       <label class="check" id="unknownRow" hidden><input type="checkbox" name="unknown"><span id="unknownText"></span></label>
     </form>
+    <section id="recBox" hidden><h2>Recommended</h2><p class="hint">Picked for a short trip, then for being open, free, public and roomy.</p><ul id="recs" class="cards"></ul></section>
     <h2 id="count"></h2>
     <ul id="list"></ul>
     <button id="more" class="wide" hidden>Show more</button>
+    <section id="likelyBox" hidden><h2>Shops worth asking</h2><p class="hint">Big shops and chains that often have a toilet. Not confirmed, so ask staff first.</p><ul id="likely" class="places"></ul></section>
     <footer>Toilet data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Volunteers keep it up to date, so check opening times if it matters.</footer>
   </section>
 </main>
@@ -63,6 +69,10 @@
   <dl id="dFacts"></dl>
   <a id="apple" class="go">Walk there in Apple Maps</a>
   <a id="google" class="second" target="_blank" rel="noopener">Open in Google Maps</a>
+  <h3 id="shopsTitle">Shops near this toilet</h3>
+  <p id="shopsMsg" class="hint" role="status"></p>
+  <ul id="shops" class="places"></ul>
+  <div id="photoBox" hidden><h3>Street photos nearby</h3><p class="hint">Taken within 150 m, and may be old. Tap one for its details.</p><ul id="photos"></ul></div>
 </div></dialog>
 
 <dialog id="regions" aria-labelledby="rTitle"><div class="sheet">

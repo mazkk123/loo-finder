@@ -12,5 +12,11 @@ A web app for iPhone that finds the nearest toilets, online or offline. No build
 Raise `VERSION` in `sw.js` after changing any file, or phones keep the old copy.
 Tests: `node --test test/logic.test.js` and `node test/app.test.js` (needs Playwright).
 
+## Extras
+- Recommended: trip time, adjusted for being open, free, public, large and accessible (`recommend` in `logic.js`).
+- Walking and driving distances are real routes when online, and estimates marked "about" when offline.
+- "Shops worth asking" are big shops and chains with no toilet recorded either way. They are guesses.
+- Pictures come from Wikimedia: a shop's own photo if there is one, else its chain's logo, else a plain icon.
+
 ## Data
-Toilets, places and map pictures come from OpenStreetMap's free public servers (`config.js`). They suit personal use; for a public launch, switch to a paid or self-hosted provider. Bulk map downloads are not allowed, so only map pictures already viewed are kept offline.
+Toilets, places and map pictures and routes come from OpenStreetMap's free public servers (`config.js`). They suit personal use; for a public launch, switch to a paid or self-hosted provider. Bulk map downloads are not allowed, so only map pictures already viewed are kept offline.

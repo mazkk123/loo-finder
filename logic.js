@@ -29,6 +29,11 @@
   // Streets are not straight: allow 30% extra at 80 m a minute.
   const walkMinutes = m => Math.max(1, Math.round(m * 1.3 / 80));
 
+  // Used until a real route is known (and offline): straight line plus a detour allowance.
+  function estimate(m, mode) {
+    return mode === 'drive' ? { m: m * 1.4, min: Math.max(1, Math.round(1 + m * 1.4 / 450)) } : { m: m * 1.3, min: walkMinutes(m) };
+  }
+
   function footprint(geometry) {
     if (!geometry || geometry.length < 4) return null;
     const a = geometry[0], z = geometry[geometry.length - 1];
@@ -61,6 +66,7 @@
     const lon = e.lon ?? e.center?.lon ?? (e.bounds && (e.bounds.minlon + e.bounds.maxlon) / 2);
     if (lat == null || lon == null) return null;
     const venue = t.amenity !== 'toilets';
+    if (venue && t.toilets === 'no') return null;
     const access = venue ? t['toilets:access'] || '' : t.access || '';
     if (/^(private|no|employees|residents|members)$/.test(access)) return null;
     const tags = {};
@@ -70,6 +76,8 @@
       const kind = t.amenity || t.shop || t.tourism || t.leisure || t.railway || t.public_transport || t.highway || t.office || '';
       item.kind = kind === 'yes' ? '' : kind.replace(/_/g, ' ');
       item.size = null;
+      item.likely = t.toilets !== 'yes'; // the kind of shop that usually has one, but nobody has recorded it
+      Object.assign(item, pictureOf(t));
       // A café's own fee, access and capacity tags are about the café, not its toilet.
       tags.fee = t['toilets:fee']; tags.charge = t['toilets:charge']; tags.wheelchair = t['toilets:wheelchair'];
       const cubicles = wholeNumber(t['toilets:num_chambers']);
@@ -78,6 +86,50 @@
       Object.assign(item, sizeOf(t, e.type === 'way' ? footprint(e.geometry) : null));
     }
     return item;
+  }
+
+  // Where a picture may come from: the shop's own photo, its Wikidata entry, or its chain's logo.
+  function pictureOf(t) {
+    const file = (t.wikimedia_commons || '').match(/^File:(.+)/) || (t.image || '').match(/commons\.wikimedia\.org\/wiki\/File:([^?#]+)/);
+    const q = v => /^Q\d+$/.test(v || '') ? v : undefined, out = {};
+    if (file) { try { out.photo = decodeURIComponent(file[1]).replace(/_/g, ' '); } catch { out.photo = file[1]; } }
+    if (q(t.wikidata)) out.wd = t.wikidata;
+    if (q(t['brand:wikidata'])) out.brand = t['brand:wikidata'];
+    return out;
+  }
+
+  function parseShops(json, toilet) {
+    if (json.remark && /error|timed out/i.test(json.remark)) throw new Error('The map server ran out of time');
+    const seen = new Set(), out = [];
+    for (const e of json.elements || []) {
+      const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      if (lat == null || !t.name) continue;
+      const kind = t.shop && t.shop !== 'yes' ? t.shop : t.amenity || 'shop', id = e.type[0] + e.id;
+      const s = { id, lat, lon, name: t.name, kind: kind.replace(/_/g, ' '), toilet: t.toilets === 'yes', ...pictureOf(t) };
+      s.distance = distance(toilet, s);
+      if (id === toilet.id || seen.has(t.name + kind) && s.distance > 0 && out.some(o => o.name === s.name && distance(o, s) < 30)) continue;
+      seen.add(t.name + kind); out.push(s);
+    }
+    return out.sort((a, b) => a.distance - b.distance).slice(0, 12);
+  }
+  const shopsQuery = t => `[out:json][timeout:25];(nwr["shop"]["name"]["shop"!="vacant"](around:250,${t.lat},${t.lon});` +
+    `nwr["amenity"~"^(cafe|fast_food|restaurant|pub|pharmacy)$"]["name"](around:250,${t.lat},${t.lon}););out tags center;`;
+
+  // Recommended = short trip first, then adjusted, in minutes, for things that decide whether you can really use it.
+  function recommend(list, n = 3) {
+    const scored = [];
+    for (const i of list) {
+      if (i.open === false) continue;
+      let score = i.trip.min; const why = [];
+      const plus = (minutes, text) => { score -= minutes; why.push(text); };
+      if (i.open) plus(2, 'open now');
+      if (i.tags.fee === 'no') plus(1.5, 'free'); else if (i.tags.fee) score += 1;
+      if (i.size === 'large') plus(1.5, i.cubicles ? `${i.cubicles} cubicles` : 'large'); else if (i.size === 'medium') plus(.5, i.cubicles ? `${i.cubicles} cubicles` : 'medium size');
+      if (/^(yes|designated)$/.test(i.tags.wheelchair || i.tags['toilets:wheelchair'] || '')) plus(.5, 'wheelchair access');
+      if (i.access === 'customers') score += 3; else if (i.venue) score += 1; else plus(1, 'public');
+      scored.push({ ...i, score, why });
+    }
+    return scored.sort((a, b) => a.score - b.score).slice(0, n);
   }
 
   function parseOverpass(json) {
@@ -90,8 +142,10 @@
 
   function overpassQuery(lat, lon, radius) {
     const at = `(around:${Math.round(radius)},${lat},${lon})`;
+    const near = `(around:${Math.round(Math.min(radius, 5000))},${lat},${lon})`;
     return `[out:json][timeout:40];nwr["amenity"="toilets"]${at}->.a;.a out geom;` +
-      `nwr["toilets"="yes"]["amenity"!="toilets"]${at}->.b;.b out tags center;`;
+      `nwr["toilets"="yes"]["amenity"!="toilets"]${at}->.b;.b out tags center;` +
+      `(nwr["shop"~"^(mall|department_store|supermarket)$"][!"toilets"]${near};nwr["amenity"="fast_food"]["brand"~"McDonald|Burger King|KFC"][!"toilets"]${near};);out tags center;`;
   }
 
   // true = open, false = closed, null = cannot tell. Reads the common forms of opening_hours only.
@@ -142,11 +196,12 @@
 
   // Returns the matches, nearest first, and how many were left out only because their size is not recorded.
   function search(items, at, f, now) {
-    const list = []; let unknownSize = 0;
+    const list = [], likely = []; let unknownSize = 0;
     for (const i of items) {
       const d = distance(at, i);
       if (d > f.radius) continue;
       if (!f.venues && i.venue) continue;
+      if (i.likely) { likely.push({ ...i, distance: d, bearing: bearing(at, i), open: isOpen(i.tags.opening_hours, now) }); continue; }
       if (f.wheelchair && !/^(yes|designated)$/.test(i.tags['toilets:wheelchair'] || i.tags.wheelchair || '')) continue;
       if (f.free && i.tags.fee !== 'no') continue;
       if (f.baby && !/^(yes|limited)$/.test(i.tags.changing_table || '')) continue;
@@ -160,9 +215,10 @@
       list.push({ ...i, distance: d, bearing: bearing(at, i), open });
     }
     list.sort((a, b) => a.distance - b.distance);
-    return { list, unknownSize };
+    likely.sort((a, b) => a.distance - b.distance);
+    return { list, likely, unknownSize };
   }
 
-  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
+  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, estimate, pictureOf, parseShops, shopsQuery, recommend, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof self !== 'undefined' ? self : globalThis);

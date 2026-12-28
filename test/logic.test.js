@@ -42,6 +42,19 @@ t('radius and size filters', () => {
   a.deepEqual(ids({ size: 'large', unknown: true }), ['n3', 'n2']);
   a.equal(L.search(items, at, { ...F, size: 'large' }, when(1, 9)).unknownSize, 1);
 });
+t('shops: likely ones kept apart, tagged-no dropped, picture sources read', () => {
+  const shop = (id, tags) => ({ type: 'node', id, lat: 51.5, lon: -0.12, tags: { shop: 'supermarket', name: 'S' + id, ...tags } });
+  const items = L.parseOverpass({ elements: [shop(1, { 'brand:wikidata': 'Q487494' }), shop(2, { toilets: 'yes' }), shop(3, { toilets: 'no' })] });
+  const r = L.search(items, at, F, when(1, 9));
+  a.deepEqual([r.list.map(i => i.id), r.likely.map(i => i.id)], [['n2'], ['n1']]); a.equal(r.likely[0].brand, 'Q487494');
+  a.equal(L.pictureOf({ image: 'https://commons.wikimedia.org/wiki/File:A_b.jpg' }).photo, 'A b.jpg');
+  a.deepEqual(L.pictureOf({ image: 'https://evil.example/x.jpg', wikidata: 'Q1 } DROP' }), {});
+  a.deepEqual(L.parseShops({ elements: [shop(5, {}), { ...shop(6, {}), lat: 51.501 }] }, { id: 'n9', ...at }).map(s => Math.round(s.distance)), [0, 111]);
+});
+t('recommend skips closed, prefers open and free over slightly nearer', () => {
+  const i = (id, min, open, tags = {}) => ({ id, trip: { min }, open, tags, access: '' });
+  a.deepEqual(L.recommend([i('near', 3, null, { fee: 'yes' }), i('good', 5, true, { fee: 'no' }), i('shut', 1, false)]).map(x => x.id), ['good', 'near']);
+});
 t('newer download removes a closed toilet', () => {
   const i = id => ({ id, ...at, tags: {} }), A = (time, items) => ({ ...at, radius: 1000, time, items });
   a.deepEqual(L.mergeAreas([A(1, [i('x'), i('y')]), A(2, [i('y')])]).map(v => v.id), ['y']);
