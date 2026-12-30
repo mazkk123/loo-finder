@@ -63,6 +63,19 @@ t('men-only urinals are not recommended to everyone', () => {
   const items = L.parseOverpass({ elements: [el(1, { male: 'yes' }), el(2, {})] });
   a.deepEqual(L.search(items, at, { ...F, who: 'women' }, when(1, 9)).list.map(x => x.id), ['n2']);
 });
+t('recommend by a chosen measure, unknown between yes and no', () => {
+  const i = (id, m, x = {}, tags = {}) => ({ id, trip: { m, min: m / 80 }, open: null, tags, access: '', ...x });
+  const list = [i('near', 80), i('free', 800, {}, { fee: 'no' }), i('big', 900, { size: 'large' }), i('paid', 90, {}, { fee: 'yes', wheelchair: 'yes' }), i('shut', 10, { open: false })];
+  const top = by => L.recommend(list, 'any', by)[0].id;
+  a.deepEqual(['distance', 'free', 'size', 'access'].map(top), ['near', 'free', 'big', 'paid']);
+  a.deepEqual(L.order(list, 'free').map(x => x.id), ['free', 'shut', 'near', 'big', 'paid']);
+});
+t('photo match: toilets first, then street survey, never far or non-photo', () => {
+  const p = (title, dy) => ({ title: 'File:' + title, lat: 51.5 + dy, lon: -0.12 });
+  a.equal(L.matchPhoto(at, [p('Bust.jpg', 0.0001), p('High St - geograph.jpg', .0003), p('Public toilets.jpg', .0005)]).file, 'Public toilets.jpg');
+  a.equal(L.matchPhoto(at, [p('Bust.jpg', 0.0001), p('High St - geograph.jpg', .0003)]).file, 'High St - geograph.jpg');
+  a.equal(L.matchPhoto(at, [p('Plan.svg', 0), p('Far toilets.jpg', .01), p('Bust.jpg', .0005)]), null);
+});
 t('newer download removes a closed toilet', () => {
   const i = id => ({ id, ...at, tags: {} }), A = (time, items) => ({ ...at, radius: 1000, time, items });
   a.deepEqual(L.mergeAreas([A(1, [i('x'), i('y')]), A(2, [i('y')])]).map(v => v.id), ['y']);

@@ -69,3 +69,8 @@ fieldset{border:0;margin:10px 0 0;padding:0}legend{font-weight:600;padding:0 0 6
 @media(min-width:900px){#sheet{right:auto;width:420px;height:100%;border-radius:0}#grab{visibility:hidden}#top{left:420px;max-width:560px}.leaflet-bottom{bottom:0}#locate{bottom:40px}dialog{margin:auto;border-radius:20px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 [data-snap=full] #locate{visibility:hidden}@media(min-width:900px){[data-snap=full] #locate{visibility:visible}}
+.by{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--pink);font-size:16px}.by select{flex:0 1 auto;min-height:44px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-size:16px;font-weight:600;padding:0 8px}
+.head{display:flex;gap:14px;align-items:flex-start}.head>div:first-child{flex:1}.head .pic{width:92px;height:92px}.head .pic>img:not(.tile){width:92px;height:92px}
+.pic{position:relative}.pic .tile{position:absolute;width:256px;height:256px;max-width:none;object-fit:fill}.pic i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#c4005f;border:2px solid #fff;z-index:1}
+#list button{grid-template-columns:72px minmax(0,1fr) auto}#list .pic{grid-row:span 2}#list small{align-self:start}#list b,#list .d{align-self:end}
+@media(prefers-color-scheme:dark){.pic .tile{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}}

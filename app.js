@@ -37,9 +37,9 @@
 
   // ---------- state ----------
   const PLAIN = { step: 2, size: 'any', who: 'any', open: false, wheelchair: false, free: false, baby: false, venues: true, unknown: false };
-  const filters = { mode: 'walk', ...PLAIN, ...store.get('filters', {}) };
+  const filters = { mode: 'walk', by: 'best', ...PLAIN, ...store.get('filters', {}) };
   let miles = store.get('miles', /^en-(GB|US)\b/.test(navigator.language));
-  let me = null, origin = null, shown = 20, results = [], likely = [], hidden = 0, hero = null, current = null, heading = null;
+  let me = null, origin = null, shown = 20, results = [], closest = [], likely = [], hidden = 0, hero = null, current = null, heading = null;
   let busy = false, slow = false, failedAt = 0, watching = false, firstFix = true, problem = '', fitNext = false;
   const dist = m => L_.formatDistance(m, miles);
   const radius = () => RADII[filters.step] || 1000;
@@ -120,9 +120,9 @@
   }
   function drawMap() {
     dots.clearLayers();
-    const near = results.slice(0, 12);
-    if (current && !near.some(i => i.id === current.id)) near.push(current);
-    for (const i of results.slice(12, 400)) L.circleMarker([i.lat, i.lon], { radius: 5, weight: 1.5, color: '#fff', fillOpacity: 1, fillColor: i.open === false ? '#69728a' : '#0b3fa8' }).on('click', () => openToilet(i)).addTo(dots);
+    const near = closest.slice(0, 12);
+    for (const x of [hero, current]) if (x && !near.some(i => i.id === x.id)) near.push(x);
+    for (const i of closest.slice(12, 400)) L.circleMarker([i.lat, i.lon], { radius: 5, weight: 1.5, color: '#fff', fillOpacity: 1, fillColor: i.open === false ? '#69728a' : '#0b3fa8' }).on('click', () => openToilet(i)).addTo(dots);
     near.forEach(i => pin(i).addTo(dots));
     if (origin) { if (!ring) ring = L.circle([0, 0], { color: '#0b3fa8', weight: 1.5, fill: false, opacity: .5, interactive: false }).addTo(map); ring.setLatLng([origin.lat, origin.lon]).setRadius(radius()); }
     if (me) {
@@ -251,7 +251,7 @@
   async function refineTrips() {
     if (routing || busy || !origin) return;
     routing = true;
-    const close = [...results].sort((a, b) => a.distance - b.distance).slice(0, 16);
+    const close = [...results].sort((a, b) => a.distance - b.distance).slice(0, 13).concat(results.slice(0, 4)).filter((i, n, all) => all.findIndex(o => o.id === i.id) === n);
     const changed = await getRoutes(filters.mode, [...close, ...likely.slice(0, 6)]);
     routing = false;
     if (changed) render(); else drawRoute();
@@ -281,16 +281,15 @@
   }
 
   // ---------- pictures ----------
-  const BAG = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l1 12H4zM9 10V7a3 3 0 0 1 6 0v3"/></svg>';
   const known = new Map(); // Wikidata id -> { photo, logo } file names
   const fileName = u => { try { return decodeURIComponent(u.split('/Special:FilePath/')[1]).replace(/_/g, ' '); } catch { return ''; } };
-  function picBox() { const d = el('div', { className: 'pic' }); d.innerHTML = BAG; return d; }
+  function picBox(s) { const d = el('div', { className: 'pic' }); mapPic(d, s, 72); return d; }
   function setPic(box, file, alt, logo) {
     const img = el('img', { alt, className: logo ? 'logo' : '', src: `${C.commons}/wiki/Special:FilePath/${encodeURIComponent(file)}?width=250` });
     img.onload = () => box.replaceChildren(el('a', { href: `${C.commons}/wiki/File:${encodeURIComponent(file.replace(/ /g, '_'))}`, target: '_blank', rel: 'noopener', title: 'Picture credit' }, img));
   }
-  async function fillPics(pairs) {
-    const need = [...new Set(pairs.flatMap(([, s]) => s.photo ? [] : [s.wd, s.brand]).filter(q => q && !known.has(q)))].slice(0, 40);
+  async function lookUp(list) {
+    const need = [...new Set(list.flatMap(s => s.photo ? [] : [s.wd, s.brand]).filter(q => q && !known.has(q)))].slice(0, 40);
     if (need.length && navigator.onLine) {
       const q = `SELECT ?i ?p ?l WHERE { VALUES ?i { ${need.map(i => 'wd:' + i).join(' ')} } OPTIONAL { ?i wdt:P18 ?p } OPTIONAL { ?i wdt:P154 ?l } }`;
       try {
@@ -303,11 +302,54 @@
         }
       } catch {}
     }
+  }
+  async function fillPics(pairs) {
+    await lookUp(pairs.map(p => p[1]));
     for (const [box, s] of pairs) {
       const own = known.get(s.wd) || {}, chain = known.get(s.brand) || {}, name = s.name || s.tags?.name || s.kind;
       if (s.photo || own.photo) setPic(box, s.photo || own.photo, `Photo of ${name}`, false);
       else if (own.logo || chain.logo) setPic(box, own.logo || chain.logo, `${name} logo`, true);
     }
+  }
+  // ---------- one picture for every toilet ----------
+  let photos = [], photosAt = null;
+  const kept = new Map(); // picture boxes are reused, so they do not flicker each time you move
+  // Always there, and works offline for places already viewed: a small map centred on the toilet.
+  function mapPic(box, i, size) {
+    const z = 17, n = 2 ** z, x = (i.lon + 180) / 360 * n, y = (1 - Math.asinh(Math.tan(i.lat * Math.PI / 180)) / Math.PI) / 2 * n, half = size / 512;
+    for (let a = Math.floor(x - half); a <= Math.floor(x + half); a++) for (let b = Math.floor(y - half); b <= Math.floor(y + half); b++) {
+      const t = el('img', { alt: '', className: 'tile', crossOrigin: 'anonymous', loading: 'lazy' });
+      t.style.left = (a - x) * 256 + size / 2 + 'px'; t.style.top = (b - y) * 256 + size / 2 + 'px';
+      t.onerror = () => t.remove(); t.src = C.tiles.replace('{z}', z).replace('{x}', a).replace('{y}', b); box.append(t);
+    }
+    box.append(el('i'));
+  }
+  function photoFor(i) {
+    const own = known.get(i.wd) || {}, chain = known.get(i.brand) || {};
+    if (i.photo || own.photo) return { file: i.photo || own.photo, note: `Photo of ${nameOf(i)}.` };
+    if (own.logo || chain.logo) return { file: own.logo || chain.logo, logo: true, note: 'Logo.' };
+    const p = L_.matchPhoto(i, photos);
+    return p && { file: p.file, note: p.loo ? 'Photo of toilets at or near this spot.' : `Street photo taken ${dist(p.distance)} away, not the toilet itself.` };
+  }
+  function picOf(i, place, size = 72) {
+    const key = place + i.id; let box = kept.get(key);
+    if (!box) { if (kept.size > 400) kept.clear(); box = el('div', { className: 'pic' }); mapPic(box, i, size); kept.set(key, box); }
+    const p = photoFor(i);
+    if (p && box.dataset.file !== p.file) {
+      box.dataset.file = p.file;
+      const img = el('img', { alt: p.note, className: p.logo ? 'logo' : '' });
+      img.onload = () => box.replaceChildren(img);
+      img.src = `${C.commons}/wiki/Special:FilePath/${encodeURIComponent(p.file)}?width=250`;
+    }
+    return box;
+  }
+  async function loadPhotos() {
+    if (!origin || !navigator.onLine || photosAt && L_.distance(photosAt, origin) < 300) return;
+    photosAt = { ...origin };
+    const venues = closest.filter(i => i.venue).slice(0, 40);
+    await Promise.all([lookUp(venues), getJson(`${C.commons}/w/api.php?action=query&format=json&origin=*&list=geosearch&gsnamespace=6&gslimit=500&gsradius=${Math.min(3000, radius())}&gscoord=${origin.lat.toFixed(3)}%7C${origin.lon.toFixed(3)}`, {}, 15000)
+      .then(j => { photos = j.query?.geosearch || []; }).catch(() => {})]);
+    render();
   }
   async function showPhotos(i) {
     $('photoBox').hidden = true;
@@ -333,7 +375,7 @@
     if (current?.id !== i.id) return;
     if (!saved) { $('shopsMsg').textContent = navigator.onLine ? 'The shop server is too busy. Go back and try again in a minute.' : 'Offline, shops show only for toilets you have opened before.'; return; }
     $('shopsMsg').textContent = saved.shops.length ? 'Straight-line distance from each shop to the toilet.' : 'No named shops recorded within 250 m.';
-    const pairs = saved.shops.map(s => [picBox(), s]);
+    const pairs = saved.shops.map(s => [picBox(s), s]);
     $('shops').replaceChildren(...pairs.map(([box, s]) => el('li', {}, box, el('div', { className: 't' }, el('b', { textContent: s.name }),
       el('small', { textContent: `${dist(s.distance)} from the toilet, ${L_.compassPoint(L_.bearing(i, s))} of it` }),
       el('small', { textContent: cap(s.kind) + (s.toilet ? ', has its own toilet' : '') })))));
@@ -355,7 +397,7 @@
     if (i.likely) out.push('not confirmed, ask staff');
     if (i.open !== null) out.push(el('span', { className: i.open ? 'open' : 'shut', textContent: i.open ? 'Open now' : 'Closed now' }));
     else if (!i.likely && !brief) out.push('hours not recorded');
-    out.push(whoText(i), costText(i), i.cubicles ? `${i.cubicles} cubicle${i.cubicles > 1 ? 's' : ''}` : '', i.access === 'customers' ? 'customers only' : '', /^(yes|designated)$/.test(i.tags['toilets:wheelchair'] || i.tags.wheelchair || '') ? 'wheelchair access' : '');
+    out.push(whoText(i), costText(i), i.cubicles ? `${i.cubicles} cubicle${i.cubicles > 1 ? 's' : ''}` : i.size ? `${i.size} building` : '', i.access === 'customers' ? 'customers only' : '', /^(yes|designated)$/.test(i.tags['toilets:wheelchair'] || i.tags.wheelchair || '') ? 'wheelchair access' : '');
     const kept = out.filter(Boolean); if (typeof kept[0] === 'string') kept[0] = cap(kept[0]);
     if (brief && !kept.length) return ['Few details recorded'];
     return kept.flatMap((k, n) => n ? [' · ', k] : [k]);
@@ -368,31 +410,35 @@
     showControls();
     if (!origin) return;
     const found = L_.search(items, origin, { ...filters, radius: radius() }, new Date());
-    results = found.list.map(i => ({ ...i, trip: trip(i) })).sort((a, b) => a.trip.m - b.trip.m);
+    closest = L_.order(found.list.map(i => ({ ...i, trip: trip(i) })), 'distance'); results = L_.order(closest, filters.by);
     likely = found.likely; hidden = found.unknownSize;
-    const recs = L_.recommend(results, filters.who); hero = recs[0] || results[0] || null;
+    const recs = L_.recommend(results, filters.who, filters.by); hero = recs[0] || results[0] || null;
     const loading = busy && !results.length;
 
     const box = $('hero');
     if (hero) {
-      const nearest = hero.id === results[0].id;
-      box.replaceChildren(el('p', { className: 'tag', textContent: recs.length ? nearest ? 'Recommended, and the closest' : 'Recommended' : 'Closest, but closed now' }), el('h2', { textContent: nameOf(hero) }), el('p', { className: 'trip' }, ...tripLine(hero)), el('p', { className: 'meta' }, ...meta(hero)),
+      const none = { open: 'None are recorded as open now. Best guess:', free: 'None are recorded as free. Best guess:', size: 'No sizes are recorded here. Best guess:', access: 'None are recorded with full access. Best guess:', baby: 'None are recorded with baby changing. Best guess:' };
+      const note = !recs.length ? 'Everything here is closed now. The closest is:' : (filters.by === 'size' ? L_.tier(hero, 'size') === 3 : L_.tier(hero, filters.by) > 0) ? none[filters.by] : '';
+      box.replaceChildren(...(note ? [el('p', { className: 'hint', textContent: note })] : []),
+        el('div', { className: 'head' }, el('div', {}, el('h2', { textContent: nameOf(hero) }), el('p', { className: 'trip' }, ...tripLine(hero)), el('p', { className: 'meta' }, ...meta(hero))), picOf(hero, 'hero', 92)),
         el('div', { className: 'acts' }, el('a', { className: 'primary', href: mapsLink(hero), textContent: 'Directions' }), el('button', { type: 'button', className: 'plain', textContent: 'Details', onclick: () => openToilet(hero) })));
     } else if (loading) box.replaceChildren(...[1, 2, 3].map(() => el('div', { className: 'wait' })));
     else box.replaceChildren(...emptyState());
 
     const rest = results.filter(i => i.id !== hero?.id), also = new Set(recs.slice(1).map(i => i.id));
+    $('picHint').hidden = !rest.length;
     $('count').textContent = rest.length ? `${rest.length} more within ${dist(radius())}` : '';
-    $('list').replaceChildren(...rest.slice(0, shown).map(i => el('li', {}, el('button', { type: 'button', onclick: () => openToilet(i) },
+    $('list').replaceChildren(...rest.slice(0, shown).map(i => el('li', {}, el('button', { type: 'button', onclick: () => openToilet(i) }, picOf(i, 'row'),
       el('b', { textContent: nameOf(i) }), el('span', { className: 'd', textContent: minutes(i.trip) }),
-      el('small', {}, ...(i === results[0] ? [el('span', { className: 'tag', textContent: 'Closest' }), ' · '] : also.has(i.id) ? [el('span', { className: 'tag', textContent: 'Also good' }), ' · '] : []), ...meta(i, true)), el('small', { textContent: dist(i.trip.m) })))));
+      el('small', {}, ...(i === closest[0] ? [el('span', { className: 'tag', textContent: 'Closest' }), ' · '] : also.has(i.id) ? [el('span', { className: 'tag', textContent: 'Also good' }), ' · '] : []), ...meta(i, true)), el('small', { textContent: dist(i.trip.m) })))));
     $('more').hidden = rest.length <= shown;
     drawLikely(); drawMap(); status();
     if (current) fillDetail();
-    if (fitNext && hero && !current) { if (!busy) fitNext = false; setSnap('mid'); fit([origin, hero, ...results.slice(0, 2)]); }
+    if (fitNext && hero && !current) { if (!busy) fitNext = false; setSnap('mid'); fit([origin, hero, ...closest.slice(0, 2)]); }
     else if (snap !== 'full' && !document.body.classList.contains('dragging') && view === 'results') setSnap(snap);
     refineTrips();
     drawRoute();
+    if (!busy && results.length) loadPhotos();
   }
   function emptyState() {
     const out = [], n = activeFilters(), next = RADII[filters.step + 1];
@@ -413,7 +459,7 @@
     $('likelyBox').hidden = !ask.length;
     if ($('likely').dataset.key !== key) {
       $('likely').dataset.key = key;
-      const pairs = ask.map(i => [picBox(), i]);
+      const pairs = ask.map(i => [picBox(i), i]);
       $('likely').replaceChildren(...pairs.map(([box, i]) => el('li', {}, box, el('button', { type: 'button', className: 't', onclick: () => openToilet(i) }, el('b', { textContent: nameOf(i) }), el('small', { className: 'far' })))));
       fillPics(pairs);
     }
@@ -451,6 +497,9 @@
       ['Access', i.access === 'customers' ? 'Customers only' : i.venue && !i.likely ? 'Inside a venue, you may need to be a customer' : ''], ['Floor', t.level && t.level !== '0' ? t.level : ''], ['Run by', t.operator], ['Notes', t.description]];
     const missing = facts.slice(1, 6).filter(f => !f[1]).map(f => f[0].toLowerCase());
     $('dFacts').replaceChildren(...[...facts, ['Not recorded', missing.join(', ')]].filter(f => f[1]).map(f => el('div', {}, el('dt', { textContent: f[0] }), el('dd', { textContent: cap(f[1]) }))));
+    if ($('dPic').firstChild !== picOf(i, 'detail', 92)) $('dPic').replaceChildren(picOf(i, 'detail', 92));
+    const pic = photoFor(i); $('dCredit').hidden = !pic;
+    if (pic) $('dCredit').replaceChildren(pic.note + ' ', el('a', { href: `${C.commons}/wiki/File:${encodeURIComponent(pic.file.replace(/ /g, '_'))}`, target: '_blank', rel: 'noopener', textContent: 'Credit' }));
     $('apple').href = mapsLink(i);
     $('google').href = `https://www.google.com/maps/dir/?api=1&destination=${i.lat},${i.lon}&travelmode=${filters.mode === 'drive' ? 'driving' : 'walking'}`;
     aim();
@@ -536,6 +585,7 @@
     $('radius').value = filters.step; $('radiusOut').textContent = dist(radius()); $('radius').setAttribute('aria-valuetext', dist(radius()));
     $('units').textContent = miles ? 'Use kilometres' : 'Use miles';
     for (const n of ['open', 'wheelchair', 'free', 'baby', 'venues', 'unknown']) form.elements[n].checked = filters[n];
+    $('by').value = filters.by;
     form.elements.size.value = filters.size; form.elements.who.value = filters.who;
     for (const b of document.querySelectorAll('#chips [data-f]')) b.setAttribute('aria-pressed', filters[b.dataset.f]);
     for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', filters.mode === b.dataset.mode);
@@ -552,6 +602,7 @@
   };
   for (const b of document.querySelectorAll('#chips [data-f]')) b.onclick = () => { filters[b.dataset.f] = !filters[b.dataset.f]; fitNext = true; changed(false); };
   for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => { filters.mode = b.dataset.mode; changed(false); };
+  $('by').onchange = () => { filters.by = $('by').value; fitNext = true; changed(false); };
   $('filtersBtn').onclick = () => openLayer('filters');
   $('apply').onclick = closeLayer;
   $('reset').onclick = () => { Object.assign(filters, PLAIN); fitNext = true; changed(); };

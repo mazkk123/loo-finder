@@ -29,7 +29,7 @@ const elements = [
     r.fulfill({ headers: cors, json: { code: 'Ok', durations: [[...Array(n).keys()].map(k => k * (car ? 60 : 180))], distances: [[...Array(n).keys()].map(k => k * (car ? 500 : 250))] } });
   });
   await ctx.route(/query\.wikidata/, r => down ? r.abort() : r.fulfill({ headers: cors, json: { results: { bindings: [{ i: { value: 'http://www.wikidata.org/entity/Q1' }, l: { value: 'http://commons.wikimedia.org/wiki/Special:FilePath/Big%20logo.svg' } }] } } }));
-  await ctx.route(/commons\.wikimedia/, r => down ? r.abort() : /api\.php/.test(r.request().url()) ? r.fulfill({ headers: cors, json: { query: { pages: { 1: { title: 'File:Street.jpg', imageinfo: [{ mime: 'image/jpeg', thumburl: 'https://commons.wikimedia.org/t.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Street.jpg', extmetadata: { Artist: { value: '<a href="x">A. Person</a>' } } }] } } } } }) : r.fulfill({ body: png, contentType: 'image/png' }));
+  await ctx.route(/commons\.wikimedia/, r => down ? r.abort() : /list=geosearch/.test(r.request().url()) ? r.fulfill({ headers: cors, json: { query: { geosearch: [{ title: 'File:Station Road - geograph.org.uk.jpg', lat: lat + .0013, lon: lon + .001 }] } } }) : /api\.php/.test(r.request().url()) ? r.fulfill({ headers: cors, json: { query: { pages: { 1: { title: 'File:Street.jpg', imageinfo: [{ mime: 'image/jpeg', thumburl: 'https://commons.wikimedia.org/t.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Street.jpg', extmetadata: { Artist: { value: '<a href="x">A. Person</a>' } } }] } } } } }) : r.fulfill({ body: png, contentType: 'image/png' }));
   await ctx.route(/nominatim/, r => down ? r.abort() : r.fulfill({ headers: cors, json: r.request().url().includes('/reverse') ? { address: { suburb: 'Westminster', city: 'London' } } : [{ lat: '53.48', lon: '-2.24', name: 'Manchester', display_name: 'Manchester, England' }] }));
   await ctx.route(/tile\.openstreetmap/, r => down ? r.abort() : r.fulfill({ body: png, contentType: 'image/png', headers: cors }));
   const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('dialog', () => errors.push('dialog opened'));
@@ -44,6 +44,9 @@ const elements = [
   await has('#likely', 'Big Shop'); await p.waitForSelector('#likely img.logo', { state: 'attached' });
   await p.click('[data-mode=drive]'); await has('#hero .trip', '^1 min drive, 0.3'); assert.match(await p.getAttribute('#hero a', 'href'), /dirflg=d/); await p.click('[data-mode=walk]');
   console.log('ok walking, driving and shops worth asking');
+  await p.waitForSelector('#hero .pic img[alt*="not the toilet itself"]'); assert.equal(await p.locator('#list .pic').count(), 3); assert.ok(await p.locator('#list .pic .tile').count() >= 2);
+  await p.selectOption('#by', 'baby'); assert.equal((await names())[0], 'Station Road toilets'); await p.selectOption('#by', 'distance'); assert.equal((await names())[0], 'Station Road toilets');
+  await p.click('#chips [data-f=free]'); await p.selectOption('#by', 'size'); assert.deepEqual(await names(), ['Station Road toilets']); await p.click('#chips [data-f=free]'); await p.selectOption('#by', 'best'); console.log('ok a picture for each, and recommended by a choice');
   await p.click('#filtersBtn'); await p.click('.seg label:has([value=large])'); assert.deepEqual(await names(), ['Station Road toilets']);
   await p.click('#unknownRow'); assert.equal((await names()).length, 3); await p.waitForTimeout(200); await shot('3-filters');
   const slide = v => p.$eval('#radius', (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);

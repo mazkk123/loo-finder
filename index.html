@@ -48,8 +48,10 @@
     <div id="vResults">
       <div class="bar drag"><p id="status" role="status"></p>
         <div class="toggle" role="group" aria-label="Travel by"><button type="button" data-mode="walk">Walk</button><button type="button" data-mode="drive">Drive</button></div></div>
+      <label class="by" for="by">Recommended by <select id="by"><option value="best">best overall</option><option value="distance">shortest trip</option><option value="open">open now</option><option value="free">free to use</option><option value="size">biggest</option><option value="access">wheelchair access</option><option value="baby">baby changing</option></select></label>
       <div id="hero"></div>
       <h2 id="count"></h2>
+      <p class="hint" id="picHint" hidden>Pictures show the street near each toilet, or a map of the spot if there is no photo.</p>
       <ul id="list"></ul>
       <button type="button" id="more" class="plain" hidden>Show more</button>
       <section id="likelyBox" hidden><h2>Shops worth asking</h2><p class="hint">Big shops and chains that often have a toilet. Not confirmed, so ask staff first.</p><ul id="likely" class="places"></ul></section>
@@ -57,17 +59,16 @@
     </div>
     <article id="vDetail" aria-labelledby="dName">
       <div class="bar drag"><button type="button" id="back" class="text">‹ All results</button></div>
-      <h2 id="dName" tabindex="-1"></h2>
-      <p id="dTrip" class="trip"></p>
-      <p id="dMeta" class="meta"></p>
+      <div class="head"><div><h2 id="dName" tabindex="-1"></h2><p id="dTrip" class="trip"></p><p id="dMeta" class="meta"></p></div><div id="dPic"></div></div>
+      <p id="dCredit" class="hint" hidden></p>
       <div class="acts"><a id="apple" class="primary">Directions</a><button type="button" id="compass" class="plain">Compass</button></div>
       <div id="dial" class="dial" hidden><svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 82 86 50 68 18 86z" fill="currentColor"/></svg><div><strong id="dDist"></strong><span id="dDir"></span><small id="dialMsg"></small></div></div>
       <dl id="dFacts"></dl>
       <a id="google" class="text" target="_blank" rel="noopener">Open in Google Maps instead</a>
+      <div id="photoBox" hidden><h3>Street photos nearby</h3><p class="hint">Taken within 150 m, and may be old. Tap one for its details.</p><ul id="photos"></ul></div>
       <h3>Shops near this toilet</h3>
       <p id="shopsMsg" class="hint" role="status"></p>
       <ul id="shops" class="places"></ul>
-      <div id="photoBox" hidden><h3>Street photos nearby</h3><p class="hint">Taken within 150 m, and may be old. Tap one for its details.</p><ul id="photos"></ul></div>
     </article>
   </div>
 </section>

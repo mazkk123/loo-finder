@@ -115,8 +115,32 @@
   const shopsQuery = t => `[out:json][timeout:25];(nwr["shop"]["name"]["shop"!="vacant"](around:250,${t.lat},${t.lon});` +
     `nwr["amenity"~"^(cafe|fast_food|restaurant|pub|pharmacy)$"]["name"](around:250,${t.lat},${t.lon}););out tags center;`;
 
+  // How well a toilet meets what you asked to be recommended by. 0 = recorded as yes; higher = worse or unknown.
+  function tier(i, by) {
+    const t = i.tags, rank = (v, order) => { const n = order.indexOf(v); return n < 0 ? order.indexOf(undefined) : n; };
+    if (by === 'open') return i.open ? 0 : i.open === null ? 1 : 2;
+    if (by === 'free') return t.fee === 'no' ? 0 : t.fee ? 2 : 1;
+    if (by === 'size') return { large: 0, medium: 1, small: 2 }[i.size] ?? 3;
+    if (by === 'access') return rank((t['toilets:wheelchair'] || t.wheelchair || '').replace('designated', 'yes') || undefined, ['yes', 'limited', undefined, 'no']);
+    if (by === 'baby') return rank(t.changing_table, ['yes', 'limited', undefined, 'no']);
+    return 0;
+  }
+  const order = (list, by) => [...list].sort((a, b) => tier(a, by) - tier(b, by) || a.trip.m - b.trip.m);
+
+  // One picture per toilet from a list of nearby photos: one that names a toilet, then a street survey photo, then anything very close.
+  function matchPhoto(i, photos) {
+    let best = null;
+    for (const p of photos) {
+      if (!/\.jpe?g$/i.test(p.title)) continue;
+      const d = distance(i, p), loo = /toilet|lavator|urinal|public convenience/i.test(p.title);
+      const cost = loo && d < 80 ? d : /geograph/i.test(p.title) && d < 60 ? 100 + d : d < 25 ? 200 + d : null;
+      if (cost !== null && (!best || cost < best.cost)) best = { cost, file: p.title.replace(/^File:/, ''), distance: d, loo };
+    }
+    return best;
+  }
+
   // Recommended = short trip first, then adjusted, in minutes, for things that decide whether you can really use it.
-  function recommend(list, who, n = 3) {
+  function recommend(list, who, by = 'best', n = 3) {
     const scored = [];
     for (const i of list) {
       if (i.open === false) continue;
@@ -130,7 +154,8 @@
       if (i.access === 'customers') score += 3; else if (i.venue) score += 1; else plus(1, 'public');
       scored.push({ ...i, score, why });
     }
-    return scored.sort((a, b) => a.score - b.score).slice(0, n);
+    if (by === 'distance') for (const i of scored) i.score = i.trip.m + (onlyFor(i) && onlyFor(i) !== who ? 1e6 : 0);
+    return scored.sort((a, b) => tier(a, by) - tier(b, by) || a.score - b.score).slice(0, n);
   }
 
   function parseOverpass(json) {
@@ -234,6 +259,6 @@
     return { list, likely, unknownSize };
   }
 
-  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, estimate, pictureOf, parseShops, shopsQuery, recommend, onlyFor, likelyQuery, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
+  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, estimate, pictureOf, parseShops, shopsQuery, recommend, tier, order, matchPhoto, onlyFor, likelyQuery, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof self !== 'undefined' ? self : globalThis);
