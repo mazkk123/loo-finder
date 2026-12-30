@@ -1,5 +1,5 @@
 // Keeps the app itself and the map pictures you have viewed. Raise VERSION whenever any app file changes.
-const VERSION = 'loo-v4', TILES = 'loo-tiles', MAX_TILES = 1500;
+const VERSION = 'loo-v5', TILES = 'loo-tiles', MAX_TILES = 1500;
 const SHELL = ['./', 'style.css', 'config.js', 'logic.js', 'app.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 importScripts('config.js');
 const TILE_HOST = new URL(self.LOO_CONFIG.tiles.replace(/[{}]/g, '')).origin;

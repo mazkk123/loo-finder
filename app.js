@@ -346,9 +346,21 @@
   async function loadPhotos() {
     if (!origin || !navigator.onLine || photosAt && L_.distance(photosAt, origin) < 300) return;
     photosAt = { ...origin };
-    const venues = closest.filter(i => i.venue).slice(0, 40);
-    await Promise.all([lookUp(venues), getJson(`${C.commons}/w/api.php?action=query&format=json&origin=*&list=geosearch&gsnamespace=6&gslimit=500&gsradius=${Math.min(3000, radius())}&gscoord=${origin.lat.toFixed(3)}%7C${origin.lon.toFixed(3)}`, {}, 15000)
-      .then(j => { photos = j.query?.geosearch || []; }).catch(() => {})]);
+    const at = photosAt, venues = closest.filter(i => i.venue).slice(0, 40), found = [];
+    const ask = q => getJson(`${C.commons}/w/api.php?action=query&format=json&origin=*&${q}`, {}, 15000);
+    // Searching by title spreads the answers over the area. The plain "nearest photos" list can all come from one busy spot.
+    const titled = async (word, metres) => {
+      const j = await ask(`generator=search&gsrnamespace=6&gsrlimit=500&prop=coordinates&colimit=500&gsrsearch=${encodeURIComponent(`nearcoord:${metres}m,${at.lat.toFixed(3)},${at.lon.toFixed(3)} intitle:${word}`)}`);
+      const got = Object.values(j.query?.pages || {}).filter(p => p.coordinates).map(p => ({ title: p.title, lat: p.coordinates[0].lat, lon: p.coordinates[0].lon }));
+      found.push(...got); return got.length;
+    };
+    await Promise.all([lookUp(venues), (async () => {
+      await titled('toilet', Math.min(3000, radius()));
+      let n = await titled('geograph', 500);
+      if (n < 150) n = await titled('geograph', Math.min(3000, radius()));
+      if (!n) found.push(...((await ask(`list=geosearch&gsnamespace=6&gslimit=500&gsradius=1000&gscoord=${at.lat.toFixed(3)}%7C${at.lon.toFixed(3)}`)).query?.geosearch || [])); // outside Britain and Ireland
+    })().catch(() => { setTimeout(() => { if (photosAt === at) photosAt = null; }, 60000); })]);
+    if (photosAt === at || !photosAt) photos = found;
     render();
   }
   async function showPhotos(i) {
