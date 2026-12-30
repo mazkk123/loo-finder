@@ -55,6 +55,14 @@ t('recommend skips closed, prefers open and free over slightly nearer', () => {
   const i = (id, min, open, tags = {}) => ({ id, trip: { min }, open, tags, access: '' });
   a.deepEqual(L.recommend([i('near', 3, null, { fee: 'yes' }), i('good', 5, true, { fee: 'no' }), i('shut', 1, false)]).map(x => x.id), ['good', 'near']);
 });
+t('men-only urinals are not recommended to everyone', () => {
+  const i = (id, min, tags) => ({ id, trip: { min }, open: null, tags, access: '' });
+  a.equal(L.onlyFor(i('u', 1, { male: 'yes' })), 'men'); a.equal(L.onlyFor(i('u', 1, { male: 'yes', female: 'yes' })), ''); a.equal(L.onlyFor(i('u', 1, { male: 'no', female: 'yes' })), 'women'); a.equal(L.onlyFor(i('u', 1, {})), '');
+  const list = [i('men', 2, { male: 'yes', fee: 'no' }), i('all', 4, {})];
+  a.equal(L.recommend(list, 'any')[0].id, 'all'); a.equal(L.recommend(list, 'men')[0].id, 'men');
+  const items = L.parseOverpass({ elements: [el(1, { male: 'yes' }), el(2, {})] });
+  a.deepEqual(L.search(items, at, { ...F, who: 'women' }, when(1, 9)).list.map(x => x.id), ['n2']);
+});
 t('newer download removes a closed toilet', () => {
   const i = id => ({ id, ...at, tags: {} }), A = (time, items) => ({ ...at, radius: 1000, time, items });
   a.deepEqual(L.mergeAreas([A(1, [i('x'), i('y')]), A(2, [i('y')])]).map(v => v.id), ['y']);

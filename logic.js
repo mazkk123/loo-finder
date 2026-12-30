@@ -58,7 +58,7 @@
   }
 
   const KEEP = ['name', 'operator', 'opening_hours', 'fee', 'charge', 'wheelchair', 'toilets:wheelchair', 'changing_table',
-    'unisex', 'male', 'female', 'level', 'description'];
+    'unisex', 'male', 'female', 'toilets:position', 'level', 'description'];
 
   function parseElement(e) {
     const t = e.tags || {};
@@ -116,12 +116,13 @@
     `nwr["amenity"~"^(cafe|fast_food|restaurant|pub|pharmacy)$"]["name"](around:250,${t.lat},${t.lon}););out tags center;`;
 
   // Recommended = short trip first, then adjusted, in minutes, for things that decide whether you can really use it.
-  function recommend(list, n = 3) {
+  function recommend(list, who, n = 3) {
     const scored = [];
     for (const i of list) {
       if (i.open === false) continue;
       let score = i.trip.min; const why = [];
       const plus = (minutes, text) => { score -= minutes; why.push(text); };
+      if (onlyFor(i) && onlyFor(i) !== who) score += 6; // do not send everyone to a men-only urinal
       if (i.open) plus(2, 'open now');
       if (i.tags.fee === 'no') plus(1.5, 'free'); else if (i.tags.fee) score += 1;
       if (i.size === 'large') plus(1.5, i.cubicles ? `${i.cubicles} cubicles` : 'large'); else if (i.size === 'medium') plus(.5, i.cubicles ? `${i.cubicles} cubicles` : 'medium size');
@@ -140,12 +141,25 @@
     return [...byId.values()];
   }
 
+  // Toilets come first in a small, quick request. Shops worth asking follow in a second one.
   function overpassQuery(lat, lon, radius) {
     const at = `(around:${Math.round(radius)},${lat},${lon})`;
-    const near = `(around:${Math.round(Math.min(radius, 5000))},${lat},${lon})`;
-    return `[out:json][timeout:40];nwr["amenity"="toilets"]${at}->.a;.a out geom;` +
-      `nwr["toilets"="yes"]["amenity"!="toilets"]${at}->.b;.b out tags center;` +
-      `(nwr["shop"~"^(mall|department_store|supermarket)$"][!"toilets"]${near};nwr["amenity"="fast_food"]["brand"~"McDonald|Burger King|KFC"][!"toilets"]${near};);out tags center;`;
+    return `[out:json][timeout:25];nwr["amenity"="toilets"]${at}->.a;.a out geom;` +
+      `nwr["toilets"="yes"]["amenity"!="toilets"]${at}->.b;.b out tags center;`;
+  }
+  function likelyQuery(lat, lon, radius) {
+    const at = `(around:${Math.round(Math.min(radius, 5000))},${lat},${lon})`;
+    return `[out:json][timeout:25];(nwr["shop"~"^(mall|department_store|supermarket)$"][!"toilets"]${at};` +
+      `nwr["amenity"="fast_food"]["brand"~"McDonald|Burger King|KFC"][!"toilets"]${at};);out tags center;`;
+  }
+
+  // 'men' or 'women' if the toilet is only for them, else ''.
+  function onlyFor(i) {
+    const t = i.tags;
+    if (t['toilets:position'] === 'urinal') return 'men';
+    if (t.unisex === 'yes') return '';
+    const men = t.male === 'yes' && t.female !== 'yes' || t.female === 'no', women = t.female === 'yes' && t.male !== 'yes' || t.male === 'no';
+    return men === women ? '' : men ? 'men' : 'women';
   }
 
   // true = open, false = closed, null = cannot tell. Reads the common forms of opening_hours only.
@@ -207,6 +221,7 @@
       if (f.baby && !/^(yes|limited)$/.test(i.tags.changing_table || '')) continue;
       const open = isOpen(i.tags.opening_hours, now);
       if (f.open && open === false) continue;
+      if (/^(men|women)$/.test(f.who) && onlyFor(i) && onlyFor(i) !== f.who) continue;
       if (f.size !== 'any' && i.size !== f.size) {
         if (i.size) continue;
         unknownSize++;
@@ -219,6 +234,6 @@
     return { list, likely, unknownSize };
   }
 
-  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, estimate, pictureOf, parseShops, shopsQuery, recommend, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
+  root.Logic = { distance, bearing, compassPoint, formatDistance, walkMinutes, estimate, pictureOf, parseShops, shopsQuery, recommend, onlyFor, likelyQuery, footprint, sizeOf, parseOverpass, overpassQuery, isOpen, covers, mergeAreas, search };
   if (typeof module !== 'undefined') module.exports = root.Logic;
 })(typeof self !== 'undefined' ? self : globalThis);
